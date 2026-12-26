@@ -7,7 +7,7 @@ Open it in game, edit your character, spawn items from codes, max out SDUs, turn
 |---|---|
 | **Game** | Borderlands 2 – The Handsome Collection, **CUSA01401 v1.10** |
 | **Tested on** | PS4 firmware **13.02** with GoldHEN |
-| **Latest version** | [v0.601](https://github.com/Towelieevr/Borderlands-2-Ingame-Save-Editor-PS4/releases/latest) (new numbering: v0.601 is newer than v5.50) |
+| **Latest version** | [v0.602](https://github.com/Towelieevr/Borderlands-2-Ingame-Save-Editor-PS4/releases/latest) (new numbering: v0.602 is newer than v5.50) |
 
 > Back up your saves before editing (Apollo Save Tool or the PS4's own save backup). Found a problem? Please report it on the [Issues](https://github.com/Towelieevr/Borderlands-2-Ingame-Save-Editor-PS4/issues) page.
 > Confirmed Test as of 10/29/2026 EUR Title ID CUSA01446 v1.10 does work tested by Eim.
@@ -107,6 +107,7 @@ Load into gameplay. A pop-up tells you the editor is ready:
 - **Golden Keys** (for the current session), **Badass Rank** and **Badass Tokens**.
 - All **14 bonus stats**: max health, shield capacity, delay and recharge, melee, grenade, gun accuracy, damage and fire rate, recoil, reload, elemental chance and damage, and critical hit damage. The list scrolls.
 - Bonus stats are set in **percent**: enter 500 to get about 500%. They're no longer capped at 177.7%.
+- Badass Rank, Badass Tokens and bonus stats are saved to your profile. Save and quit to the main menu after changing them, so the game writes your profile.
 - **Set All Badass Stats** sets all 14 bonus stats to the same percent at once. There's no undo, so back up your profile first.
 - Press **△** on any number row to type the value instead of holding Left/Right.
 

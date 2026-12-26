@@ -456,7 +456,6 @@ int bl2_set_torgue(int64_t v)          { return set_currency(CUR_TORGUE, v); }
 int bl2_get_skill_points(int64_t* o)   { return get_i32(g_pri, g_off_skill, o); }
 int bl2_set_skill_points(int64_t v)    { return set_i32(g_pri, g_off_skill, v); }
 int bl2_get_badass_tokens(int64_t* o)  { return get_i32(g_pc, g_off_tokens, o); }
-int bl2_set_badass_tokens(int64_t v)   { return set_i32(g_pc, g_off_tokens, v); }
 int bl2_get_xp(int64_t* o) {
     if (!g_xp_pool) return -1; *o = (int64_t)*(float*)(g_xp_pool + POOL_VALUE); return 0;
 }
@@ -612,9 +611,12 @@ int bl2_sdu_max_all(void) {
     return n;
 }
 
+#define PROFILE_POINTS 136
+#define PROFILE_SPENT  137
+#define PROFILE_TOKENS 138
 typedef struct { int32_t index, number; } FName;
 typedef struct { FName id; TArray payload; int32_t eid; uint32_t consumable; int32_t consumed, amount; } EntitlementResult;
-static uintptr_t p_fn_keycount, p_fn_replace, p_fn_rank, p_fn_rank_for, p_fn_setup, p_fn_toggle, p_account;
+static uintptr_t p_fn_keycount, p_fn_replace, p_fn_rank, p_fn_rank_for, p_fn_setup, p_fn_toggle, p_fn_award, p_fn_setint, p_fn_dirty, p_account;
 static int32_t p_off_ents = -1, p_off_e_id = -1, p_off_e_eid = -1, p_off_e_cons = -1, p_off_e_used = -1, p_off_e_amt = -1,
                p_off_e_payload = -1, p_off_points = -1, p_off_spent = -1, p_off_rewards = -1, n_goldenkey = -1;
 
@@ -631,6 +633,9 @@ static int profile_init(void) {
     p_fn_rank_for = bl2_find_function("WillowPlayerController", "GetBadassRankForPointsSpent");
     p_fn_setup = bl2_find_function("WillowPlayerController", "SetupBadassInfo");
     p_fn_toggle = bl2_find_function("WillowPlayerController", "ToggleBadassSkill");
+    p_fn_award = bl2_find_function("WillowPlayerController", "AwardBadassReward");
+    p_fn_setint = bl2_find_function("WillowPlayerController", "SetProfileSettingInt");
+    p_fn_dirty = bl2_find_function("WillowPlayerController", "SetNeedsProfileWrite");
     p_off_ents = prop_offset(n_ga, name_index("Entitlements"));
     p_off_e_id = prop_offset(n_ge, name_index("Identifier"));
     p_off_e_eid = prop_offset(n_ge, name_index("Id"));
@@ -683,6 +688,18 @@ static int set_golden_keys(int64_t v) {
     return 0;
 }
 
+static bool profile_store(int32_t id, int32_t v) {
+    if (!p_fn_setint || !p_fn_dirty) return false;
+    uint8_t p[0x40]; memset(p, 0, sizeof(p));
+    *(int32_t*)p = id;
+    *(int32_t*)(p + 4) = v;
+    bl2_process_event(g_pc, p_fn_setint, p);
+    memset(p, 0, sizeof(p));
+    *(uint32_t*)p = 1;
+    bl2_process_event(g_pc, p_fn_dirty, p);
+    return true;
+}
+
 static int rank_for_points(int32_t pts) {
     uint8_t p[0x10]; memset(p, 0, sizeof(p));
     *(int32_t*)p = pts;
@@ -701,8 +718,14 @@ static int set_badass_rank(int64_t v) {
     while (lo < hi) { int32_t mid = lo + (hi - lo) / 2; if (rank_for_points(mid) >= v) hi = mid; else lo = mid + 1; }
     *(int32_t*)(g_pc + p_off_points) = lo;
     *(int32_t*)(g_pc + p_off_spent) = lo;
+    bool saved = profile_store(PROFILE_POINTS, lo) && profile_store(PROFILE_SPENT, lo);
     if (p_fn_setup) { uint8_t none[8] = {0}; bl2_process_event(g_pc, p_fn_setup, none); }
-    return 0;
+    return saved ? 0 : -1;
+}
+
+int bl2_set_badass_tokens(int64_t v) {
+    if (profile_init() != 0 || set_i32(g_pc, g_off_tokens, v) != 0) return -1;
+    return profile_store(PROFILE_TOKENS, (int32_t)v) ? 0 : -1;
 }
 
 static int32_t* badass_reward(int i) {
@@ -720,6 +743,15 @@ static int32_t stat_points(int64_t percent) {
     int32_t lo = 0, hi = 2147483647;
     while (lo < hi) { int32_t mid = lo + (hi - lo) / 2; if (stat_value(mid) >= (double)percent) hi = mid; else lo = mid + 1; }
     return lo;
+}
+static bool store_rewards(int i) {
+    int32_t* r = badass_reward(i);
+    if (!r || !p_fn_award) return false;
+    (*r)--;
+    uint8_t p[0x20]; memset(p, 0, sizeof(p));
+    *(int32_t*)p = i;
+    bl2_process_event(g_pc, p_fn_award, p);
+    return true;
 }
 static void reapply_badass_skill(void) {
     if (!p_fn_toggle) return;
@@ -744,8 +776,9 @@ int bl2_prof_set(int which, int64_t v) {
     int32_t* r = badass_reward(which - PROF_STAT0);
     if (!r) return -1;
     if (stat_percent(*r) != v) *r = stat_points(v);
+    bool saved = store_rewards(which - PROF_STAT0);
     reapply_badass_skill();
-    return 0;
+    return saved ? 0 : -1;
 }
 int bl2_prof_get_all(int64_t* out) {
     if (profile_init() != 0) return -1;
@@ -767,8 +800,9 @@ int bl2_prof_set_all(int64_t v) {
         if (r) { if (stat_percent(*r) != v) *r = pts; n++; }
     }
     if (!n) return -1;
+    bool saved = store_rewards(0);
     reapply_badass_skill();
-    return 0;
+    return saved ? 0 : -1;
 }
 
 #define POOL_MAX     0x88
