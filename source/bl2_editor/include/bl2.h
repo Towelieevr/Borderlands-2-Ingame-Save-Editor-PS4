@@ -43,11 +43,14 @@ int bl2_sdu_set(int which, int64_t v);
 int bl2_sdu_max(int which);
 int bl2_sdu_max_all(void);
 void bl2_sdu_refresh(void);
-enum { CHEAT_HEALTH = 1, CHEAT_SHIELD = 2, CHEAT_GRENADES = 4, CHEAT_COOLDOWN = 8, CHEAT_AMMO = 16, CHEAT_NORELOAD = 32 };
+enum { CHEAT_HEALTH = 1, CHEAT_SHIELD = 2, CHEAT_GRENADES = 4, CHEAT_COOLDOWN = 8, CHEAT_AMMO = 16, CHEAT_NORELOAD = 32, CHEAT_RAPIDFIRE = 64, CHEAT_ONEHIT = 128 };
 void      bl2_cheats_tick(int flags);
 uintptr_t bl2_speed_slot(void);
 enum { PROF_KEYS, PROF_RANK, PROF_STAT0, N_PROF = PROF_STAT0 + 14 };
+#define MAX_STAT_PERCENT 9975792
 int bl2_prof_get(int which, int64_t* out);
 
 int bl2_prof_set(int which, int64_t v);
+int bl2_prof_get_all(int64_t* out);
+int bl2_prof_set_all(int64_t v);
 

@@ -710,6 +710,17 @@ static int32_t* badass_reward(int i) {
     TArray* a = (TArray*)(g_pc + p_off_rewards);
     return (a->data && i < a->count) ? (int32_t*)a->data + i : NULL;
 }
+static double root(double v) { __asm__("sqrtsd %0, %0" : "+x"(v)); return v; }
+static double stat_value(int32_t pts) {
+    double r = root((double)(pts < 0 ? 0 : pts));
+    return r * root(r);
+}
+static int64_t stat_percent(int32_t pts) { return (int64_t)(stat_value(pts) + 0.5); }
+static int32_t stat_points(int64_t percent) {
+    int32_t lo = 0, hi = 2147483647;
+    while (lo < hi) { int32_t mid = lo + (hi - lo) / 2; if (stat_value(mid) >= (double)percent) hi = mid; else lo = mid + 1; }
+    return lo;
+}
 static void reapply_badass_skill(void) {
     if (!p_fn_toggle) return;
     uint8_t none[8] = {0};
@@ -723,7 +734,7 @@ int bl2_prof_get(int which, int64_t* out) {
     if (which == PROF_RANK) return get_badass_rank(out);
     int32_t* r = badass_reward(which - PROF_STAT0);
     if (!r) return -1;
-    *out = *r; return 0;
+    *out = stat_percent(*r); return 0;
 }
 int bl2_prof_set(int which, int64_t v) {
     if (profile_init() != 0) return -1;
@@ -732,7 +743,30 @@ int bl2_prof_set(int which, int64_t v) {
     if (which == PROF_RANK) return set_badass_rank(v);
     int32_t* r = badass_reward(which - PROF_STAT0);
     if (!r) return -1;
-    *r = (int32_t)v;
+    if (stat_percent(*r) != v) *r = stat_points(v);
+    reapply_badass_skill();
+    return 0;
+}
+int bl2_prof_get_all(int64_t* out) {
+    if (profile_init() != 0) return -1;
+    int32_t* low = NULL;
+    for (int i = 0; i < N_PROF - PROF_STAT0; i++) {
+        int32_t* r = badass_reward(i);
+        if (r && (!low || *r < *low)) low = r;
+    }
+    if (!low) return -1;
+    *out = stat_percent(*low); return 0;
+}
+int bl2_prof_set_all(int64_t v) {
+    if (profile_init() != 0) return -1;
+    if (v < 0) v = 0;
+    int n = 0;
+    int32_t pts = stat_points(v);
+    for (int i = 0; i < N_PROF - PROF_STAT0; i++) {
+        int32_t* r = badass_reward(i);
+        if (r) { if (stat_percent(*r) != v) *r = pts; n++; }
+    }
+    if (!n) return -1;
     reapply_badass_skill();
     return 0;
 }
@@ -748,6 +782,8 @@ static int32_t k_off_players = -1, k_off_actor = -1, k_off_pawn = -1, k_off_heal
                k_off_invmgr = -1;
 static uint32_t k_frames;
 static bool k_ready;
+typedef struct { uintptr_t wpn; int32_t off; float mult, value, orig, set; } WpnHack;
+static WpnHack k_rapid = {0, -1, 0.25f, 0.0f}, k_onehit = {0, -1, 0.0f, 1.0e8f};
 
 static int cheats_init(void) {
     if (k_ready) return k_engine ? 0 : -1;
@@ -762,11 +798,13 @@ static int cheats_init(void) {
     k_n_grenade = name_index("Ammo_Grenade_Protean");
     k_fn_cd_on = bl2_find_function("WillowPlayerController", "IsActionSkillOnCooldown");
     k_fn_cd_reset = bl2_find_function("WillowPlayerController", "ResetSkillCooldown");
-        k_off_weapon = prop_offset(name_index("Pawn"), name_index("Weapon"));
+    k_off_weapon = prop_offset(name_index("Pawn"), name_index("Weapon"));
     k_off_ammo = prop_offset(name_index("WillowWeapon"), name_index("AmmoPool"));
     k_off_reload = prop_offset(name_index("WillowWeapon"), name_index("ReloadCnt"));
     k_off_clip = prop_offset(name_index("WillowWeapon"), name_index("ClipSize"));
-        k_off_invmgr = prop_offset(name_index("Pawn"), name_index("InvManager"));
+    k_off_invmgr = prop_offset(name_index("Pawn"), name_index("InvManager"));
+    k_rapid.off = prop_offset(name_index("Weapon"), name_index("FireInterval"));
+    k_onehit.off = prop_offset(name_index("Weapon"), name_index("InstantHitDamage"));
     k_n_ppawn = name_index("WillowPlayerPawn");
     sdu_init();
     if (!k_engine || k_off_players < 0 || k_off_actor < 0 || k_off_pawn < 0) { k_engine = 0; return -1; }
@@ -801,9 +839,28 @@ static uintptr_t find_grenade_pool(uintptr_t pc) {
     }
     return 0;
 }
+static bool obj_alive(uintptr_t o) {
+    TArray* g = gobjects();
+    for (int32_t i = 0; i < g->count; i++) if (((uintptr_t*)g->data)[i] == o) return true;
+    return false;
+}
+static void wpn_hack(WpnHack* h, uintptr_t wpn, bool on) {
+    if (h->off < 0) return;
+    if (h->wpn && (h->wpn != wpn || !on)) {
+        if (obj_alive(h->wpn) && *(float*)(h->wpn + h->off) == h->set) *(float*)(h->wpn + h->off) = h->orig;
+        h->wpn = 0;
+    }
+    if (!on || !wpn) return;
+    if (h->wpn != wpn) {
+        h->wpn = wpn;
+        h->orig = *(float*)(wpn + h->off);
+        h->set = h->mult > 0.0f ? h->orig * h->mult : h->value;
+    }
+    *(float*)(wpn + h->off) = h->set;
+}
 
 void bl2_cheats_tick(int flags) {
-    if (!flags || cheats_init() != 0) return;
+    if ((!flags && !k_rapid.wpn && !k_onehit.wpn) || cheats_init() != 0) return;
     uintptr_t pc = live_pc();
     uintptr_t pawn = pc ? *(uintptr_t*)(pc + k_off_pawn) : 0;
     if (!pawn || !obj_class(pawn) || obj_name(obj_class(pawn)) != k_n_ppawn) return;
@@ -811,11 +868,13 @@ void bl2_cheats_tick(int flags) {
     if (flags & CHEAT_SHIELD) refill(pool_ref(pawn, k_off_shield));
     if (flags & CHEAT_GRENADES) {
         if (k_frames++ % 60 == 0) k_grenade = find_grenade_pool(pc);
-        if (k_grenade && is_grenade_pool(k_grenade, pc)) refill(k_grenade);
+                      if (k_grenade && obj_alive(k_grenade) && is_grenade_pool(k_grenade, pc)) refill(k_grenade);
     }
     uintptr_t wpn = k_off_weapon >= 0 ? *(uintptr_t*)(pawn + k_off_weapon) : 0;
     if (wpn && (flags & CHEAT_AMMO)) refill(pool_ref(wpn, k_off_ammo));
     if (wpn && (flags & CHEAT_NORELOAD) && k_off_reload >= 0 && k_off_clip >= 0) *(int32_t*)(wpn + k_off_reload) = *(int32_t*)(wpn + k_off_clip);
+    wpn_hack(&k_rapid, wpn, (flags & CHEAT_RAPIDFIRE) != 0);
+    wpn_hack(&k_onehit, wpn, (flags & CHEAT_ONEHIT) != 0);
     if ((flags & CHEAT_COOLDOWN) && k_fn_cd_on && k_fn_cd_reset) {
         uint8_t p[0x10]; memset(p, 0, sizeof(p));
         bl2_process_event(pc, k_fn_cd_on, p);

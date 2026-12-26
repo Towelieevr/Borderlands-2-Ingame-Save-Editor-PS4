@@ -7,7 +7,7 @@ Open it in game, edit your character, spawn items from codes, max out SDUs, turn
 |---|---|
 | **Game** | Borderlands 2 – The Handsome Collection, **CUSA01401 v1.10** |
 | **Tested on** | PS4 firmware **13.02** with GoldHEN |
-| **Latest version** | [v5.50](https://github.com/Towelieevr/Borderlands-2-Ingame-Save-Editor-PS4/releases/latest) |
+| **Latest version** | [v0.601](https://github.com/Towelieevr/Borderlands-2-Ingame-Save-Editor-PS4/releases/latest) (new numbering: v0.601 is newer than v5.50) |
 
 > Back up your saves before editing (Apollo Save Tool or the PS4's own save backup). Found a problem? Please report it on the [Issues](https://github.com/Towelieevr/Borderlands-2-Ingame-Save-Editor-PS4/issues) page.
 > Confirmed Test as of 10/29/2026 EUR Title ID CUSA01446 v1.10 does work tested by Eim.
@@ -64,6 +64,7 @@ Load into gameplay. A pop-up tells you the editor is ready:
 | **Up / Down** | Select a row |
 | **Left / Right** | Change the value |
 | **L2 / R2** | Change by -10 / +10 |
+| **△** | Type a value with the PS4 keyboard (applies when you confirm) |
 | **X** | Apply the change (or run the selected action) |
 | **□** | Reset the row to its current in-game value |
 | **O** | Close the editor (or go back) |
@@ -101,17 +102,20 @@ Load into gameplay. A pop-up tells you the editor is ready:
 ### Profile
 
 <p align="center"><img src="images/tab-profile.png" alt="Profile tab" width="640"></p>
-<p align="center"><em><b>Profile tab:</b> golden keys, Badass Rank, Badass Tokens and all 14 Badass bonus stats.</em></p>
+<p align="center"><em><b>Profile tab:</b> golden keys, Badass Rank, Badass Tokens, Set All Badass Stats and all 14 Badass bonus stats in percent.</em></p>
 
 - **Golden Keys** (for the current session), **Badass Rank** and **Badass Tokens**.
 - All **14 bonus stats**: max health, shield capacity, delay and recharge, melee, grenade, gun accuracy, damage and fire rate, recoil, reload, elemental chance and damage, and critical hit damage. The list scrolls.
+- Bonus stats are set in **percent**: enter 500 to get about 500%. They're no longer capped at 177.7%.
+- **Set All Badass Stats** sets all 14 bonus stats to the same percent at once. There's no undo, so back up your profile first.
+- Press **△** on any number row to type the value instead of holding Left/Right.
 
 ### Cheats
 
 <p align="center"><img src="images/tab-cheats.png" alt="Cheats tab" width="640"></p>
 <p align="center"><em><b>Cheats tab:</b> toggle cheats on and off while you play.</em></p>
 
-- **Unlimited Health**, **Unlimited Shield**, **Unlimited Grenades**, **No Skill Cooldown**, **Unlimited Ammo** and **No Reload**.
+- **Unlimited Health**, **Unlimited Shield**, **Unlimited Grenades**, **No Skill Cooldown**, **Unlimited Ammo**, **No Reload**, **Rapid Fire** and **One Hit Kill**.
 - **Super Speed:** 1x to 6x movement speed (affects only you).
 - Cheats keep working through fast travel and level changes, and pause while you drive a vehicle.
 
@@ -167,6 +171,7 @@ Made by **Toweliee / CLAUDE AI**.
 **Thanks to:**
 
 - **[mopioid](https://github.com/mopioid)** for the original **[Borderlands Loot Randomizer](https://github.com/mopioid/Borderlands-Loot-Randomizer)**. The RANDO tab's item and location tables are generated from Loot Randomizer's data, and its seed logic is rebuilt from it. It's used with mopioid's permission. If you enjoy the randomizer, check out the original and [tip mopioid](https://streamlabs.com/mopioid/tip), or join the [Loot Randomizer Discord](https://discord.gg/C37HvmvBbS).
+- **[Nistypoo](https://github.com/Nistypoo)** for suggesting keyboard input and Badass stats beyond 177.7% ([#1](https://github.com/Towelieevr/Borderlands-2-Ingame-Save-Editor-PS4/issues/1)).
 - **[GoldHEN](https://github.com/GoldHEN)** for GoldHEN, the [GoldHEN Plugins SDK](https://github.com/GoldHEN/GoldHEN_Plugins_SDK) (MIT) and the [GoldHEN Plugins Repository](https://github.com/GoldHEN/GoldHEN_Plugins_Repository) (GPL-3.0), whose `plugin_common` code is built into the plugin.
 - **[OSM](https://github.com/OSM-Made/PS4-Notify)** for the PS4 notification code used by `plugin_common`.
 - **Makoto Matsumoto and Takuji Nishimura** for the Mersenne Twister, and the **Python Software Foundation** for CPython's `random` module, which the seed engine reproduces so that seeds match the PC mod.

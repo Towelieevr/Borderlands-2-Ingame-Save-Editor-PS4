@@ -9,6 +9,7 @@
 #include "ui.h"
 #include "crypt.h"
 #include "style.h"
+#include "keyboard.h"
 #ifdef PERSONAL
 #include "randomizer.h"
 #endif
@@ -17,7 +18,7 @@
 attr_public const char* g_pluginName = "bl2_editor";
 attr_public const char* g_pluginDesc = "Borderlands 2 in-game save editor";
 attr_public const char* g_pluginAuth = "Toweliee";
-attr_public u32 g_pluginVersion = 0x00000550;
+attr_public u32 g_pluginVersion = 0x00000601;
 
 #define attr_entry __attribute__((force_align_arg_pointer))
 static const char* icon_uri(void) {
@@ -101,27 +102,29 @@ static Item g_prof_items[] = {
     {"Golden Keys",         get_keys, set_keys, 1,  0, 255},
     {"Badass Rank",         get_rank, set_rank, 10, 0, 99999},
     {"Badass Tokens",       bl2_get_badass_tokens, bl2_set_badass_tokens, 1, 0, 9999},
-    {"Max Health",          get_st0,  set_st0,  1,  0, 999},
-    {"Shield Capacity",     get_st1,  set_st1,  1,  0, 999},
-    {"Shield Delay",        get_st2,  set_st2,  1,  0, 999},
-    {"Shield Recharge",     get_st3,  set_st3,  1,  0, 999},
-    {"Melee Damage",        get_st4,  set_st4,  1,  0, 999},
-    {"Grenade Damage",      get_st5,  set_st5,  1,  0, 999},
-    {"Gun Accuracy",        get_st6,  set_st6,  1,  0, 999},
-    {"Gun Damage",          get_st7,  set_st7,  1,  0, 999},
-    {"Gun Fire Rate",       get_st8,  set_st8,  1,  0, 999},
-    {"Recoil Reduction",    get_st9,  set_st9,  1,  0, 999},
-    {"Reload Speed",        get_st10, set_st10, 1,  0, 999},
-    {"Elemental Chance",    get_st11, set_st11, 1,  0, 999},
-    {"Elemental Damage",    get_st12, set_st12, 1,  0, 999},
-    {"Critical Hit Damage", get_st13, set_st13, 1,  0, 999},
+    {"Set All Badass Stats", bl2_prof_get_all, bl2_prof_set_all, 1, 0, MAX_STAT_PERCENT},
+    {"Max Health",          get_st0,  set_st0,  1,  0, MAX_STAT_PERCENT},
+    {"Shield Capacity",     get_st1,  set_st1,  1,  0, MAX_STAT_PERCENT},
+    {"Shield Delay",        get_st2,  set_st2,  1,  0, MAX_STAT_PERCENT},
+    {"Shield Recharge",     get_st3,  set_st3,  1,  0, MAX_STAT_PERCENT},
+    {"Melee Damage",        get_st4,  set_st4,  1,  0, MAX_STAT_PERCENT},
+    {"Grenade Damage",      get_st5,  set_st5,  1,  0, MAX_STAT_PERCENT},
+    {"Gun Accuracy",        get_st6,  set_st6,  1,  0, MAX_STAT_PERCENT},
+    {"Gun Damage",          get_st7,  set_st7,  1,  0, MAX_STAT_PERCENT},
+    {"Gun Fire Rate",       get_st8,  set_st8,  1,  0, MAX_STAT_PERCENT},
+    {"Recoil Reduction",    get_st9,  set_st9,  1,  0, MAX_STAT_PERCENT},
+    {"Reload Speed",        get_st10, set_st10, 1,  0, MAX_STAT_PERCENT},
+    {"Elemental Chance",    get_st11, set_st11, 1,  0, MAX_STAT_PERCENT},
+    {"Elemental Damage",    get_st12, set_st12, 1,  0, MAX_STAT_PERCENT},
+    {"Critical Hit Damage", get_st13, set_st13, 1,  0, MAX_STAT_PERCENT},
 };
 #define N_PROF_ROWS ((int)(sizeof(g_prof_items) / sizeof(g_prof_items[0])))
+#define FIRST_STAT_ROW 3
 static volatile int g_cheats = 0, g_speed = 1;
 #define CHEAT_ROW(n, bit) static int get_cheat_##n(int64_t* o) { *o = (g_cheats & (bit)) != 0; return 0; } \
                           static int set_cheat_##n(int64_t v) { g_cheats = v ? (g_cheats | (bit)) : (g_cheats & ~(bit)); return 0; }
 CHEAT_ROW(health, CHEAT_HEALTH) CHEAT_ROW(shield, CHEAT_SHIELD) CHEAT_ROW(grenades, CHEAT_GRENADES) CHEAT_ROW(cooldown, CHEAT_COOLDOWN)
-CHEAT_ROW(ammo, CHEAT_AMMO) CHEAT_ROW(noreload, CHEAT_NORELOAD)
+CHEAT_ROW(ammo, CHEAT_AMMO) CHEAT_ROW(noreload, CHEAT_NORELOAD) CHEAT_ROW(rapid, CHEAT_RAPIDFIRE) CHEAT_ROW(onehit, CHEAT_ONEHIT)
 
 typedef float (*SpeedFn)(void* pawn);
 static SpeedFn g_speed_orig;
@@ -149,6 +152,8 @@ static Item g_cheat_items[] = {
     {"No Skill Cooldown",  get_cheat_cooldown, set_cheat_cooldown, 1, 0, 1},
     {"Unlimited Ammo",     get_cheat_ammo,     set_cheat_ammo,     1, 0, 1},
     {"No Reload",          get_cheat_noreload, set_cheat_noreload, 1, 0, 1},
+    {"Rapid Fire",         get_cheat_rapid,    set_cheat_rapid,    1, 0, 1},
+    {"One Hit Kill",       get_cheat_onehit,   set_cheat_onehit,   1, 0, 1},
     {"Super Speed (x)",    get_speed,          set_speed,          1, 1, 6},
 };
 #define N_CHEAT_ROWS ((int)(sizeof(g_cheat_items) / sizeof(g_cheat_items[0])))
@@ -239,6 +244,8 @@ static volatile int g_tab = TAB_CHARACTER;
 static volatile int g_sel[N_TABS] = {0, 0, 0, 0}, g_val_top[N_TABS] = {0, 0, 0, 0};
 static volatile int g_pending_apply = -1, g_pending_reset = -1, g_pending_load = 0, g_pending_spawn = -1, g_pending_reload = 0, g_pending_action = -1;
 static volatile int g_spawn_level = 0;
+static volatile int g_pending_kb = -1, g_kb_row = 0;
+static volatile bool g_kb_drain = false;
 static char g_status[128];
 static volatile int g_status_frames = 0;
 static bool g_ui_ready = false, g_codes_loaded = false;
@@ -285,10 +292,26 @@ static void do_pending(void) {
         status(msg);
         load_table(t);
     }
+    if (g_pending_kb >= 0) {
+        int k = g_pending_kb; g_pending_kb = -1;
+        Table* t = &g_tables[k >> 8];
+        if (kb_open(t->items[k & 0xFF].label, t->edit[k & 0xFF])) { g_kb_row = k; g_kb_drain = true; }
+        else status("Couldn't open the keyboard");
+    }
+    int64_t typed = 0;
+    int kr = kb_poll(&typed);
+    if (kr > 0) {
+        Table* t = &g_tables[g_kb_row >> 8]; int i = g_kb_row & 0xFF;
+        Item* it = &t->items[i];
+        t->edit[i] = typed < it->min ? it->min : typed > it->max ? it->max : typed;
+        g_pending_apply = g_kb_row;
+    }
+    else if (kr < 0) status("Nothing changed");
     if (g_pending_apply >= 0) {
         Table* t = &g_tables[g_pending_apply >> 8]; int i = g_pending_apply & 0xFF; g_pending_apply = -1;
         status(t->items[i].set(t->edit[i]) == 0 ? "Applied!" : "Couldn't apply - try again in gameplay");
         int64_t v; if (t->items[i].get(&v) == 0) t->edit[i] = v;
+        if (t->items[i].set == bl2_prof_set_all) load_table(t);
     }
     if (g_pending_reload) {
         g_pending_reload = 0;
@@ -363,7 +386,7 @@ static void draw_menu(void) {
     ui_rect(x - 3 * s, y - 3 * s, w + 6 * s, h + 6 * s, bc.r, bc.g, bc.b, 0.90f);
     gradient(x, y, w, h, style_alpha());
     ui_color(255, 255, 255, 255);
-    ui_text(x + 20 * s, y + 12 * s, ob((char[23]){0}, (const unsigned char[]){0x18,0x35,0xaa,0x97,0x85,0xb4,0x42,0x76,0x72,0x34,0xd4,0xe6,0x9a,0xa2,0x5e,0x0b,0x1c,0x49,0xbd,0x89,0xf3,0xd5}, 22), 1.1f * s);
+    ui_text(x + 20 * s, y + 12 * s, ob((char[24]){0}, (const unsigned char[]){0x18,0x35,0xaa,0x97,0x85,0xb4,0x42,0x76,0x72,0x34,0xd4,0xe6,0x9a,0xa2,0x5e,0x0b,0x1c,0x49,0xb8,0x89,0xf0,0xd5,0x35}, 23), 1.1f * s);
     ui_color(210, 240, 255, 255);
     ui_text(x + w - ui_text_width(ob((char[12]){0}, (const unsigned char[]){0x38,0x00,0xb8,0xe3,0xb9,0x82,0x71,0x5f,0x3b,0x14,0xf5}, 11), 0.7f * s) - 20 * s, y + 22 * s, ob((char[12]){0}, (const unsigned char[]){0x38,0x00,0xb8,0xe3,0xb9,0x82,0x71,0x5f,0x3b,0x14,0xf5}, 11), 0.7f * s);
 
@@ -436,11 +459,13 @@ static void draw_menu(void) {
             fmt_num(num, sizeof(num), t->edit[i]);
             if (g_tab == TAB_SDU) { size_t l = strlen(num); snprintf(num + l, sizeof(num) - l, " / %lld", (long long)it->max); }
                         if (g_tab == TAB_CHEATS && it->max == 1) snprintf(num, sizeof(num), "%s", t->edit[i] ? "ON" : "OFF");
+            const char* unit = g_tab == TAB_PROFILE && i >= FIRST_STAT_ROW ? "%" : "";
+            { size_t l = strlen(num); snprintf(num + l, sizeof(num) - l, "%s", unit); }
             if (!ok) snprintf(val, sizeof(val), g_tab == TAB_SDU && i == SDU_AMMO_GRENADE ? "equip a grenade mod" : "unavailable");
             else if (sel) snprintf(val, sizeof(val), "<  %s  >", num);
             else snprintf(val, sizeof(val), "%s", num);
             note[0] = 0;
-                        if (ok && live != t->edit[i]) { char cn[32]; fmt_num(cn, sizeof(cn), live); snprintf(note, sizeof(note), g_tab == TAB_CHEATS ? "press X to apply" : "now %s", cn); }
+                        if (ok && live != t->edit[i]) { char cn[32]; fmt_num(cn, sizeof(cn), live); snprintf(note, sizeof(note), g_tab == TAB_CHEATS ? "press X to apply" : "now %s%s", cn, unit); }
             draw_row(x, ry, w, lr, s, sel, it->label, val, note);
         }
     } else {
@@ -484,7 +509,7 @@ static void draw_menu(void) {
     ui_rect(x, y + h - foot, w, foot, 0.0f, 0.0f, 0.0f, 0.30f);
     ui_color(220, 235, 240, 255);
     ui_text(x + 20 * s, fy, g_tables[g_tab].items
-            ? "L1/R1 tab   Up/Down select   Left/Right change   L2/R2 -10/+10   X apply   [] reset   O close"
+            ? "L1/R1 tab   Left/Right change   L2/R2 -10/+10   Triangle type   X apply   [] reset   O close"
             : g_cat >= 0
             ? "L1/R1 tab   Up/Down select   Left/Right level   L2/R2 -10/+10   X spawn   [] reload   O back"
             : "L1/R1 tab   Up/Down select   Left/Right level   L2/R2 -10/+10   X open   [] reload   O close", 0.66f * s);
@@ -530,6 +555,7 @@ static void handle_buttons(int32_t api, int32_t handle, const ScePadData* d) {
     if (!d->connected || (b & SCE_PAD_BUTTON_INTERCEPTED) || __builtin_popcount(b & 0xFFFF) > 6) { g_diag.ignored++; return; }
     if (g_owner.handle == -1 && b) { g_owner.api = api; g_owner.handle = handle; g_owner.prev = b; }
     if (api != g_owner.api || handle != g_owner.handle) return;
+    if (g_kb_drain) { g_owner.prev = b; if (!kb_active() && !b) g_kb_drain = false; return; }
     g_diag.owner_api = api; g_diag.owner_handle = handle;
 
     uint32_t pressed = b & ~g_owner.prev; g_owner.prev = b;
@@ -589,6 +615,7 @@ static void handle_buttons(int32_t api, int32_t handle, const ScePadData* d) {
         }
         else if (pressed & SCE_PAD_BUTTON_CROSS) g_pending_apply = PENDING(g_tab, *sel);
         else if (pressed & SCE_PAD_BUTTON_SQUARE) g_pending_reset = PENDING(g_tab, *sel);
+        else if ((pressed & SCE_PAD_BUTTON_TRIANGLE) && it->max > 1) g_pending_kb = PENDING(g_tab, *sel);
     } else {
         if (dir) { int v = g_spawn_level + dir * mult; g_spawn_level = v < 0 ? 0 : v > 80 ? 80 : v; }
         else if (pressed & SCE_PAD_BUTTON_CROSS) {
@@ -649,7 +676,7 @@ s32 attr_public attr_entry plugin_load(s32 argc, const char* argv[]) {
     install_abs_jump(g_readHook, (uint64_t)scePadRead, (void*)&scePadRead_hook);
     install_abs_jump(g_readStateHook, (uint64_t)scePadReadState, (void*)&scePadReadState_hook);
     g_hooked = true;
-    NotifyStatic(ICON_URI, ob((char[34]){0}, (const unsigned char[]){0x18,0x35,0xaa,0x97,0x85,0x94,0x62,0x56,0x72,0x34,0xf4,0xc6,0xba,0x82,0x7e,0x0b,0x1c,0x5c,0xa6,0x92,0xf6,0xc5,0x46,0x5a,0x62,0x35,0xef,0xe8,0xdb,0xb1,0x95,0x7e,0x5f}, 33));
+    NotifyStatic(ICON_URI, ob((char[35]){0}, (const unsigned char[]){0x18,0x35,0xaa,0x97,0x85,0x94,0x62,0x56,0x72,0x34,0xf4,0xc6,0xba,0x82,0x7e,0x0b,0x1c,0x59,0xa6,0x91,0xf6,0xd4,0x24,0x61,0x3b,0x41,0xd4,0xf0,0xc9,0xb8,0x90,0x72,0x5f,0x3c}, 34));
     return 0;
 }
 
