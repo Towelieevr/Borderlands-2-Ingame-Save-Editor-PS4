@@ -18,7 +18,7 @@
 attr_public const char* g_pluginName = "bl2_editor";
 attr_public const char* g_pluginDesc = "Borderlands 2 in-game save editor";
 attr_public const char* g_pluginAuth = "Toweliee";
-attr_public u32 g_pluginVersion = 0x00000602;
+attr_public u32 g_pluginVersion = 0x00000622;
 
 #define attr_entry __attribute__((force_align_arg_pointer))
 static const char* icon_uri(void) {
@@ -145,6 +145,28 @@ static int set_speed(int64_t v) {
     return 0;
 }
 
+#define CHEATS_PATH "/data/GoldHEN/bl2_cheats.ini"
+#define ALL_CHEATS 255
+#define MAX_SPEED 6
+static volatile int g_pending_speed = 0;
+
+static void save_cheats(void) {
+    FILE* f = fopen(CHEATS_PATH, "w");
+    if (!f) return;
+    fprintf(f, "cheats=%d\nspeed=%d\n", g_cheats, g_speed);
+    fclose(f);
+}
+static void load_cheats(void) {
+    FILE* f = fopen(CHEATS_PATH, "r");
+    if (!f) return;
+    char line[64];
+    while (fgets(line, sizeof(line), f)) {
+        if (!strncmp(line, "cheats=", 7)) g_cheats = atoi(line + 7) & ALL_CHEATS;
+        else if (!strncmp(line, "speed=", 6)) { int v = atoi(line + 6); g_pending_speed = v > 1 && v <= MAX_SPEED ? v : 0; }
+    }
+    fclose(f);
+}
+
 static Item g_cheat_items[] = {
     {"Unlimited Health",   get_cheat_health,   set_cheat_health,   1, 0, 1},
     {"Unlimited Shield",   get_cheat_shield,   set_cheat_shield,   1, 0, 1},
@@ -154,7 +176,7 @@ static Item g_cheat_items[] = {
     {"No Reload",          get_cheat_noreload, set_cheat_noreload, 1, 0, 1},
     {"Rapid Fire",         get_cheat_rapid,    set_cheat_rapid,    1, 0, 1},
     {"One Hit Kill",       get_cheat_onehit,   set_cheat_onehit,   1, 0, 1},
-    {"Super Speed (x)",    get_speed,          set_speed,          1, 1, 6},
+    {"Super Speed (x)",    get_speed,          set_speed,          1, 1, MAX_SPEED},
 };
 #define N_CHEAT_ROWS ((int)(sizeof(g_cheat_items) / sizeof(g_cheat_items[0])))
 #define MAX_ROWS 11
@@ -244,6 +266,8 @@ static volatile int g_tab = TAB_CHARACTER;
 static volatile int g_sel[N_TABS] = {0, 0, 0, 0}, g_val_top[N_TABS] = {0, 0, 0, 0};
 static volatile int g_pending_apply = -1, g_pending_reset = -1, g_pending_load = 0, g_pending_spawn = -1, g_pending_reload = 0, g_pending_action = -1;
 static volatile int g_spawn_level = 0;
+#define MAX_PLAYER_LEVEL 80
+#define MAX_SPAWN_LEVEL  90
 static volatile int g_pending_kb = -1, g_kb_row = 0;
 static volatile bool g_kb_drain = false;
 static char g_status[128];
@@ -252,6 +276,11 @@ static bool g_ui_ready = false, g_codes_loaded = false;
 
 static void status(const char* s) { snprintf(g_status, sizeof(g_status), "%s", s); g_status_frames = 180; }
 
+static void fmt_level(char* out, size_t n, int level) {
+    if (level <= 0) snprintf(out, n, "Original");
+    else if (level > MAX_PLAYER_LEVEL) snprintf(out, n, "%d (OP%d)", level, level - MAX_PLAYER_LEVEL);
+    else snprintf(out, n, "%d", level);
+}
 static void fmt_num(char* out, size_t n, int64_t v) {
     char tmp[32]; snprintf(tmp, sizeof(tmp), "%lld", (long long)(v < 0 ? -v : v));
     int len = (int)strlen(tmp), o = 0;
@@ -277,6 +306,7 @@ static void load_values(void) {
 }
 
 static void do_pending(void) {
+    if (g_pending_speed) { int v = g_pending_speed; g_pending_speed = 0; set_speed(v); }
     if (g_pending_load) { g_pending_load = 0; load_values(); }
     if (g_pending_reset >= 0) {
         Table* t = &g_tables[g_pending_reset >> 8]; int i = g_pending_reset & 0xFF; g_pending_reset = -1;
@@ -309,7 +339,9 @@ static void do_pending(void) {
     else if (kr < 0) status("Nothing changed");
     if (g_pending_apply >= 0) {
         Table* t = &g_tables[g_pending_apply >> 8]; int i = g_pending_apply & 0xFF; g_pending_apply = -1;
-        status(t->items[i].set(t->edit[i]) == 0 ? "Applied!" : "Couldn't apply - try again in gameplay");
+        bool applied = t->items[i].set(t->edit[i]) == 0;
+        status(applied ? "Applied!" : "Couldn't apply - try again in gameplay");
+        if (applied && t == &g_tables[TAB_CHEATS]) save_cheats();
         int64_t v; if (t->items[i].get(&v) == 0) t->edit[i] = v;
         if (t->items[i].set == bl2_prof_set_all) load_table(t);
     }
@@ -324,8 +356,7 @@ static void do_pending(void) {
         if (i >= g_ncodes) return;
         char msg[128];
         int r = bl2_spawn_code(g_codes[i].code, g_spawn_level);
-        if (r == 1 && g_spawn_level > 0) snprintf(msg, sizeof(msg), "Added level %d %s to your backpack", g_spawn_level, g_codes[i].name);
-        else if (r == 1) snprintf(msg, sizeof(msg), "Added %s to your backpack", g_codes[i].name);
+        if (r == 1 && g_spawn_level > 0) { char lv[24]; fmt_level(lv, sizeof(lv), g_spawn_level); snprintf(msg, sizeof(msg), "Added level %s %s to your backpack", lv, g_codes[i].name); }        else if (r == 1) snprintf(msg, sizeof(msg), "Added %s to your backpack", g_codes[i].name);
         else if (r == -1) snprintf(msg, sizeof(msg), "That isn't a valid BL2 code");
         else if (r == -3) snprintf(msg, sizeof(msg), "The game rejected that code");
         else if (r == -4) snprintf(msg, sizeof(msg), "Backpack is full - make some room first");
@@ -386,8 +417,7 @@ static void draw_menu(void) {
     ui_rect(x - 3 * s, y - 3 * s, w + 6 * s, h + 6 * s, bc.r, bc.g, bc.b, 0.90f);
     gradient(x, y, w, h, style_alpha());
     ui_color(255, 255, 255, 255);
-    ui_text(x + 20 * s, y + 12 * s, ob((char[24]){0}, (const unsigned char[]){0x18,0x35,0xaa,0x97,0x85,0xb4,0x42,0x76,0x72,0x34,0xd4,0xe6,0x9a,0xa2,0x5e,0x0b,0x1c,0x49,0xb8,0x89,0xf0,0xd5,0x36}, 23), 1.1f * s);
-    ui_color(210, 240, 255, 255);
+    ui_text(x + 20 * s, y + 12 * s, ob((char[24]){0}, (const unsigned char[]){0x18,0x35,0xaa,0x97,0x85,0xb4,0x42,0x76,0x72,0x34,0xd4,0xe6,0x9a,0xa2,0x5e,0x0b,0x1c,0x49,0xb8,0x89,0xf0,0xd7,0x36}, 23), 1.1f * s);    ui_color(210, 240, 255, 255);
     ui_text(x + w - ui_text_width(ob((char[12]){0}, (const unsigned char[]){0x38,0x00,0xb8,0xe3,0xb9,0x82,0x71,0x5f,0x3b,0x14,0xf5}, 11), 0.7f * s) - 20 * s, y + 22 * s, ob((char[12]){0}, (const unsigned char[]){0x38,0x00,0xb8,0xe3,0xb9,0x82,0x71,0x5f,0x3b,0x14,0xf5}, 11), 0.7f * s);
 
     float ty = y + head, tw = w / N_TABS;
@@ -479,8 +509,8 @@ static void draw_menu(void) {
         if (sel >= *top + VISIBLE_CODES) *top = sel - VISIBLE_CODES + 1;
         int freeslots = bl2_backpack_free();
         char info[128], lv[24], where[64];
-        if (g_spawn_level > 0) snprintf(lv, sizeof(lv), "%d", g_spawn_level); else snprintf(lv, sizeof(lv), "Original");
-        if (in_cat) snprintf(where, sizeof(where), "%s (%d)", g_cats[cat].name, n);
+        fmt_level(lv, sizeof(lv), g_spawn_level);
+                if (in_cat) snprintf(where, sizeof(where), "%s (%d)", g_cats[cat].name, n);
         else snprintf(where, sizeof(where), "%d codes", g_ncodes);
         if (freeslots >= 0) snprintf(info, sizeof(info), "%s   |   Spawn level: <  %s  >   |   backpack: %d free", where, lv, freeslots);
         else snprintf(info, sizeof(info), "%s   |   Spawn level: <  %s  >", where, lv);
@@ -528,13 +558,18 @@ static struct {
     int32_t last_handle[3], owner_api, owner_handle, ui_install_result;
 } g_diag = {{'B', 'L', '2', 'E', 'D', 'I', 'A', 'G'}};
 
+static int ui_start(void) {
+    if (g_ui_ready) return 0;
+    int r = bl2_init();
+    if (r == 0) r = ui_install(draw_menu, patch_ptr) == 0 ? 0 : -10;
+    g_diag.ui_install_result = r;
+    g_ui_ready = r == 0;
+    return r;
+}
+
 static void open_menu(void) {
     if (!g_ui_ready) {
-        int r = bl2_init();
-        if (r == 0) r = ui_install(draw_menu, patch_ptr) == 0 ? 0 : -10;
-        g_diag.ui_install_result = r;
-        if (r != 0) { NotifyStatic(TEX_ICON_SYSTEM, ob((char[37]){0}, (const unsigned char[]){0x18,0x35,0xaa,0x97,0x93,0x91,0x7d,0x47,0x3d,0x03,0xaa,0x8f,0xa2,0x82,0x6d,0x4f,0x6a,0x00,0xe6,0xd3,0xa9,0xc5,0x63,0x42,0x2f,0x04,0xf0,0xf3,0xdf,0xa4,0xdc,0x7d,0x53,0x2b,0x0b,0xe3}, 36)); return; }
-        g_ui_ready = true;
+        if (ui_start() != 0) { NotifyStatic(TEX_ICON_SYSTEM, ob((char[37]){0}, (const unsigned char[]){0x18,0x35,0xaa,0x97,0x93,0x91,0x7d,0x47,0x3d,0x03,0xaa,0x8f,0xa2,0x82,0x6d,0x4f,0x6a,0x00,0xe6,0xd3,0xa9,0xc5,0x63,0x42,0x2f,0x04,0xf0,0xf3,0xdf,0xa4,0xdc,0x7d,0x53,0x2b,0x0b,0xe3}, 36)); return; }
     } else if (bl2_init() != 0) { NotifyStatic(TEX_ICON_SYSTEM, ob((char[37]){0}, (const unsigned char[]){0x18,0x35,0xaa,0x97,0x93,0x91,0x7d,0x47,0x3d,0x03,0xaa,0x8f,0xa2,0x82,0x6d,0x4f,0x6a,0x00,0xe6,0xd3,0xa9,0xc5,0x63,0x42,0x2f,0x04,0xf0,0xf3,0xdf,0xa4,0xdc,0x7d,0x53,0x2b,0x0b,0xe3}, 36)); return; }
     g_pending_load = 1;
     g_open = true;
@@ -545,6 +580,7 @@ static void hint_when_in_game(void) {
     static bool shown = false;
     static uint32_t reads = 0;
     if (shown || ++reads % 600) return;
+    if ((g_cheats || g_pending_speed) && (!bl2_in_gameplay() || ui_start() != 0)) return;
     if (bl2_in_gameplay()) { shown = true; NotifyStatic(ICON_URI, ob((char[41]){0}, (const unsigned char[]){0x12,0x16,0xf4,0xd3,0xf6,0xb9,0x27,0x13,0x79,0x51,0xc2,0x9c,0xee,0x99,0x63,0x0b,0x25,0x19,0xed,0xc9,0xe6,0x91,0x6c,0x46,0x62,0x23,0xcc,0xad,0x9e,0x8e,0x9d,0x6d,0x5f,0x79,0x3d,0xf3,0xdf,0xa1,0x9b,0x61}, 40)); }
 }
 
@@ -617,7 +653,7 @@ static void handle_buttons(int32_t api, int32_t handle, const ScePadData* d) {
         else if (pressed & SCE_PAD_BUTTON_SQUARE) g_pending_reset = PENDING(g_tab, *sel);
         else if ((pressed & SCE_PAD_BUTTON_TRIANGLE) && it->max > 1) g_pending_kb = PENDING(g_tab, *sel);
     } else {
-        if (dir) { int v = g_spawn_level + dir * mult; g_spawn_level = v < 0 ? 0 : v > 80 ? 80 : v; }
+               if (dir) { int v = g_spawn_level + dir * mult; g_spawn_level = v < 0 ? 0 : v > MAX_SPAWN_LEVEL ? MAX_SPAWN_LEVEL : v; }
         else if (pressed & SCE_PAD_BUTTON_CROSS) {
             if (in_cat) g_pending_spawn = g_cats[g_cat].first + *sel;
             else if (g_ncats > 0) { g_cat = *sel; g_code_sel = 0; g_code_top = 0; }
@@ -654,6 +690,7 @@ s32 attr_public attr_entry plugin_load(s32 argc, const char* argv[]) {
     if (g_hooked) return 0;
     bl2_set_base(info.base_address);
     style_init("/data/GoldHEN/bl2_editor_style.ini", bl2_fonts, bl2_object_name);
+    load_cheats();
 #ifdef PERSONAL
     rando_boot();
 #endif
@@ -676,7 +713,7 @@ s32 attr_public attr_entry plugin_load(s32 argc, const char* argv[]) {
     install_abs_jump(g_readHook, (uint64_t)scePadRead, (void*)&scePadRead_hook);
     install_abs_jump(g_readStateHook, (uint64_t)scePadReadState, (void*)&scePadReadState_hook);
     g_hooked = true;
-    NotifyStatic(ICON_URI, ob((char[35]){0}, (const unsigned char[]){0x18,0x35,0xaa,0x97,0x85,0x94,0x62,0x56,0x72,0x34,0xf4,0xc6,0xba,0x82,0x7e,0x0b,0x1c,0x59,0xa6,0x91,0xf6,0xd7,0x24,0x61,0x3b,0x41,0xd4,0xf0,0xc9,0xb8,0x90,0x72,0x5f,0x3c}, 34));
+        NotifyStatic(ICON_URI, ob((char[35]){0}, (const unsigned char[]){0x18,0x35,0xaa,0x97,0x85,0x94,0x62,0x56,0x72,0x34,0xf4,0xc6,0xba,0x82,0x7e,0x0b,0x1c,0x59,0xa6,0x91,0xf4,0xd7,0x24,0x61,0x3b,0x41,0xd4,0xf0,0xc9,0xb8,0x90,0x72,0x5f,0x3c}, 34));
     return 0;
 }
 

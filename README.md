@@ -7,7 +7,7 @@ Open it in game, edit your character, spawn items from codes, max out SDUs, turn
 |---|---|
 | **Game** | Borderlands 2 – The Handsome Collection, **CUSA01401 v1.10** |
 | **Tested on** | PS4 firmware **13.02** with GoldHEN |
-| **Latest version** | [v0.602](https://github.com/Towelieevr/Borderlands-2-Ingame-Save-Editor-PS4/releases/latest) (new numbering: v0.602 is newer than v5.50) |
+| **Latest version** | [v0.622](https://github.com/Towelieevr/Borderlands-2-Ingame-Save-Editor-PS4/releases/latest) (new numbering: v0.622 is newer than v5.50) |
 
 > Back up your saves before editing (Apollo Save Tool or the PS4's own save backup). Found a problem? Please report it on the [Issues](https://github.com/Towelieevr/Borderlands-2-Ingame-Save-Editor-PS4/issues) page.
 > Confirmed Test as of 10/29/2026 EUR Title ID CUSA01446 v1.10 does work tested by Eim.
@@ -88,7 +88,8 @@ Load into gameplay. A pop-up tells you the editor is ready:
 <p align="center"><em><b>Item Codes tab:</b> 271 BL2 item codes in categories, with a spawn-level selector.</em></p>
 
 - Open a category with **X**, then press **X** on an item to spawn it straight into your backpack.
-- **Spawn level:** keep the code's *Original* level or pick any level up to 80 with Left/Right.
+- **Spawn level:** keep the code's *Original* level or pick any level up to **90** with Left/Right. Levels 81-90 are the game's Overpower levels and show as OP1-OP10, for example `90 (OP10)`.
+- To equip Overpower gear, your character needs to be level 80 with enough OP levels unlocked.
 - The list comes from `/data/GoldHEN/bl2_codes.txt`. Add your own `Name = BL2(...)` lines (any letter case) and press **□** to reload.
 
 ### SDUs
@@ -118,6 +119,7 @@ Load into gameplay. A pop-up tells you the editor is ready:
 
 - **Unlimited Health**, **Unlimited Shield**, **Unlimited Grenades**, **No Skill Cooldown**, **Unlimited Ammo**, **No Reload**, **Rapid Fire** and **One Hit Kill**.
 - **Super Speed:** 1x to 6x movement speed (affects only you).
+- Your cheats and Super Speed are remembered. Press **X** to apply them, and they come back on by themselves the next time you play, a few seconds after you load in. Turn them off the same way.
 - Cheats keep working through fast travel and level changes, and pause while you drive a vehicle.
 
 ### Style
